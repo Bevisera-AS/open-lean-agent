@@ -18,13 +18,14 @@ public def statusSentinel : String := "\n__lean_agent_http__:"
 /-- `-w` writes the response status after the body, tagged with `statusSentinel`. -/
 public def writeOut : String := statusSentinel ++ "%{http_code}"
 
-/-- `curl` argv. The bearer token is never an argument; it lives in `@headerFile` if at all. -/
-public def argv (url : String) (headerFile? : Option System.FilePath) : Array String :=
+/-- `curl` argv. The bearer token is never an argument; it lives in `@headerFile` if at all.
+`maxSeconds` is curl's `-m`: the whole request, connection included, at most that long. -/
+public def argv (url : String) (headerFile? : Option System.FilePath) (maxSeconds : Nat := 600) : Array String :=
   let auth :=
     match headerFile? with
     | some path => #["-H", s!"@{path}"]
     | none => #[]
-  #["-sS", "--fail-with-body", "-m", "600", "-w", writeOut, "-X", "POST", url,
+  #["-sS", "--fail-with-body", "-m", toString maxSeconds, "-w", writeOut, "-X", "POST", url,
     "-H", "Content-Type: application/json"] ++
     auth ++
     #["--data-binary", "@-"]
@@ -72,11 +73,11 @@ public def get (url : String) : IO HttpResult := do
   else
     pure (.err (toError out code? body))
 
-public def postWithHeader (url body : String) (headerFile? : Option System.FilePath) :
+public def postWithHeader (url body : String) (headerFile? : Option System.FilePath) (maxSeconds : Nat := 600) :
     IO HttpResult := do
   let out ← IO.Process.output {
     cmd := "curl"
-    args := argv url headerFile?
+    args := argv url headerFile? maxSeconds
   } (input? := some body)
   let (respBody, code?) := splitStatus out.stdout
   if out.exitCode == 0 then
@@ -89,9 +90,9 @@ public def missingEnvError (name : String) : HttpResult :=
   .err { body := s!"missing environment variable `{name}`" }
 
 /-- POST JSON on stdin. Header content depends on `AuthHeader`; secret values never appear in argv. -/
-public def post (url body : String) (auth : AuthHeader) : IO HttpResult := do
+public def post (url body : String) (auth : AuthHeader) (maxSeconds : Nat := 600) : IO HttpResult := do
   match auth with
-  | .none => postWithHeader url body none
+  | .none => postWithHeader url body none maxSeconds
   | .bearer name =>
     match ← IO.getEnv name with
     | none => pure (missingEnvError name)
@@ -99,7 +100,7 @@ public def post (url body : String) (auth : AuthHeader) : IO HttpResult := do
       IO.FS.withTempFile fun handle path => do
         handle.putStr s!"Authorization: Bearer {token}\n"
         handle.flush
-        postWithHeader url body (some path)
+        postWithHeader url body (some path) maxSeconds
   | .anthropic name =>
     match ← IO.getEnv name with
     | none => pure (missingEnvError name)
@@ -107,7 +108,7 @@ public def post (url body : String) (auth : AuthHeader) : IO HttpResult := do
       IO.FS.withTempFile fun handle path => do
         handle.putStr s!"x-api-key: {token}\nanthropic-version: 2023-06-01\n"
         handle.flush
-        postWithHeader url body (some path)
+        postWithHeader url body (some path) maxSeconds
 
 #guard
   let (body, code?) := splitStatus ("{\"ok\":true}" ++ statusSentinel ++ "200")
@@ -122,6 +123,7 @@ public def post (url body : String) (auth : AuthHeader) : IO HttpResult := do
   body == "no sentinel here" && code?.isNone
 
 #guard argvContains (argv "https://x" none) "%{http_code}"
+#guard (argv "https://x" none).contains "600" && (argv "https://x" none 45).contains "45"
 #guard !argvContains (argv "https://x" none) "Bearer"
 
 end
