@@ -11,6 +11,24 @@ axioms (`propext`, `Quot.sound`, `Classical.choice`).
 
 ## [Unreleased]
 
+### Added
+- **Bevisera roles** (`LeanAgent/Bevisera.lean`). `agent.answer` (`find`,
+  `read_page`, `summarise_hit`, `describe_self`, `recall_memory`, `read_scores`)
+  and `agent.analysis` (`find`, `read`, `calculate`, `remember`, `propose`) as
+  closed catalogs, with the names and order of the layer kit's `roles` vector.
+  `EngineRunner` is the runner the engine implements: it decides, logs and runs
+  each call; a refusal is a tool result. `askAnswer` and `askAnalysis` run the
+  roles on `askWith` unchanged, and `askAnswer` lets at most 13 calls reach the
+  engine. Theorems: the published name lists (`answerToolNames_eq`,
+  `analysisToolNames_eq`), refusal of every other name (`decodeAnswer_off_catalog`,
+  `decodeAnalysis_off_catalog`), and of the other role's tools. Guards: coverage,
+  no committing tool, the kit's probe names. Tests run each role on a scripted
+  completer: an off-catalog name stops the loop with `.refused` before the engine
+  is called.
+- **`toolDecl0`** in the tool DSL, for a tool with no arguments (`describe_self`).
+  `toolDecl0`, `toolDecl1` and `toolDecl2` are now `@[expose]`, so a catalog's
+  names can be proved by `decide +kernel` in another module.
+
 ### Changed (build)
 - **Toolchain is Lean 4.37.0-rc1 (was 4.35.0).** No library, example or theorem
   source changed: `lake build`, the four executables and `lake test` pass as they

@@ -5,6 +5,7 @@ public import LeanAgent.Anthropic
 public import LeanAgent.Arxiv
 public import LeanAgent.Ask
 public import LeanAgent.AuditIndex
+public import LeanAgent.Bevisera
 public import LeanAgent.Build
 public import LeanAgent.Completer
 public import LeanAgent.Concurrent

@@ -226,6 +226,22 @@ defines role-scoped catalogs:
   lakefile, which is a Lean program `lake` runs.
   `lake check --paranoid` is not offered: it needs Linux sandboxing (see Validate).
 
+`LeanAgent/Bevisera.lean` declares the two roles of the Bevisera layer, with the
+names and order the layer kit publishes (its decision B-55, AGT-1, AGT-13):
+
+* **agent.answer** — `find(query)`, `read_page(source, page)`,
+  `summarise_hit(hit)`, `describe_self()`, `recall_memory(about)`,
+  `read_scores(id)`.
+* **agent.analysis** — `find(query)`, `read(kind, id)`, `calculate(expr)`,
+  `remember(kind, content, source, about)`, `propose(case, cause)`.
+
+The library never reaches the layer's stores. The engine implements
+`EngineRunner`: it decides each call for the agent acting for the asker, logs the
+verdict and, if allowed, runs the tool; a refusal reaches the model as a tool
+result. `askAnswer` lets at most 13 calls reach the engine. Theorems
+`decodeAnswer_off_catalog` and `decodeAnalysis_off_catalog` state that any other
+name is refused, whatever its arguments.
+
 File tools resolve paths against a sandbox root and reject absolute paths, `~`,
 and `..` traversal (`Files.safeRelPath`, lexical), then follow symlinks and
 refuse any path whose real location leaves the root (`Files.confine`, before
@@ -315,6 +331,7 @@ LeanAgent/
   Verify, Build             — lean_check; toolchain, lake build/test, leanchecker
   Ask                       — the bounded agent loop
   Roles, Agents             — role catalogs + multi-agent sugar and typed handoff
+  Bevisera                  — the layer's answer and analysis roles, run through the engine's EngineRunner
   Workbench                 — spec-loop builder catalog, referee and finish gate
 LeanAgentQuery.lean         — CLI (live-ping | ask | replay-transcript | list-audits)
 LeanAgentTests.lean         — runtime test binary

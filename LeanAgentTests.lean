@@ -12,6 +12,7 @@ import LeanAgent.Ask
 import LeanAgent.Generation
 import LeanAgent.AuditIndex
 import LeanAgent.Roles
+import LeanAgent.Bevisera
 import LeanAgent.Concurrent
 import LeanAgent.Verify
 import LeanAgent.Build
@@ -191,6 +192,118 @@ def sandboxTests : IO Unit := do
     IO.sleep 700
     let beat2 ← IO.FS.readFile hb
     assertTrue "the descendant left behind was killed with its group" (beat1 == beat2)
+
+/-- A completer that answers each request with the next scripted reply. -/
+def scriptedCompleter (replies : List String) : IO Completer := do
+  let left ← IO.mkRef replies
+  pure {
+    post := fun _url _body => do
+      match ← left.get with
+      | [] => pure (.err { body := "script exhausted" })
+      | r :: rest =>
+        left.set rest
+        pure (.ok 200 r)
+  }
+
+/-- An engine that records every call it is given and decides with `decide`. -/
+def recordingEngine {Tool : Type} (decide : Tool → Bevisera.CallVerdict) :
+    IO (Bevisera.EngineRunner Tool × IO.Ref (Array Tool)) := do
+  let seen ← IO.mkRef (#[] : Array Tool)
+  pure ({ call := fun t => do seen.modify (·.push t); pure (decide t) }, seen)
+
+def repairMentions {Tool : Type} (t : Transcript Tool) (s : String) : Bool :=
+  t.events.any fun
+    | .repair _ d => d.contains s
+    | _ => false
+
+/-- The Bevisera roles on a scripted completer: an off-catalog name never
+reaches the engine and the bounded loop ends with a typed stop; a refusal by the
+engine is a tool result and the run goes on; the call budget stops the engine
+being called. -/
+def beviseraTests : IO Unit := do
+  -- agent.answer: find, then an off-catalog name.
+  let (engine, seen) ← recordingEngine (Tool := Bevisera.Answer) fun _ => .allowed "hit: src-1 page 2"
+  let c ← scriptedCompleter [
+    wrapToolCall "c1" "find" "{\"query\":\"kelvin\"}",
+    wrapToolCall "c2" "write_scores" "{\"id\":\"fact:1\"}"]
+  let t ← Bevisera.askAnswer c ollama "kelvin" engine (runId := "run-answer-off")
+  assertTrue "answer: an off-catalog name is refused, the loop stops typed, the engine saw only find"
+    (t.stop == .refused 2 &&
+      (← seen.get) == #[.find "kelvin"] &&
+      t.events.contains (.invoke "c1" (.find "kelvin")) &&
+      t.events.contains (.result "c1" "hit: src-1 page 2") &&
+      repairMentions t "write_scores" &&
+      t.toolsOffered.toList ==
+        ["find", "read_page", "summarise_hit", "describe_self", "recall_memory", "read_scores"])
+  -- agent.answer: a name of the other role is off-catalog too.
+  let (engine, seen) ← recordingEngine (Tool := Bevisera.Answer) fun _ => .allowed "x"
+  let c ← scriptedCompleter [wrapToolCall "c1" "remember" "{\"kind\":\"observation\",\"content\":\"x\",\"source\":\"s\",\"about\":\"a\"}"]
+  let t ← Bevisera.askAnswer c ollama "remember this" engine (runId := "run-answer-cross")
+  assertTrue "answer: an analysis tool is refused before the engine"
+    (t.stop == .refused 1 && (← seen.get).isEmpty && repairMentions t "remember")
+  -- agent.answer: the engine refuses a call; the model sees it and the run finishes.
+  let (engine, _) ← recordingEngine (Tool := Bevisera.Answer) fun
+    | .readScores _ => .refused "not-authorised"
+    | _ => .allowed "ok"
+  let c ← scriptedCompleter [
+    wrapToolCall "c1" "describe_self" "{}",
+    wrapToolCall "c2" "read_scores" "{\"id\":\"fact:9\"}",
+    wrapContent "The layer answered."]
+  let t ← Bevisera.askAnswer c ollama "who are you" engine (runId := "run-answer-refused")
+  assertTrue "answer: an engine refusal is a tool result and the run goes on"
+    (t.stop == .finished &&
+      t.events.contains (.invoke "c1" .describeSelf) &&
+      t.events.contains (.result "c2" (Bevisera.refusedOutput "not-authorised")) &&
+      finishText t == some "The layer answered.")
+  -- agent.answer: past the call budget the engine is not called.
+  let (engine, seen) ← recordingEngine (Tool := Bevisera.Answer) fun _ => .allowed "ok"
+  let c ← scriptedCompleter [
+    wrapToolCalls #[("c1", "find", "{\"query\":\"a\"}"), ("c2", "recall_memory", "{\"about\":\"a\"}")],
+    wrapContent "done"]
+  let t ← Bevisera.askAnswer c ollama "a" engine (maxCalls := 1) (runId := "run-answer-budget")
+  assertTrue "answer: a call past the budget never reaches the engine"
+    (t.stop == .finished && (← seen.get) == #[.find "a"] &&
+      t.events.contains (.result "c2" (Bevisera.budgetOutput 1)))
+  -- agent.answer: the turn bound ends a run that never finishes.
+  let (engine, _) ← recordingEngine (Tool := Bevisera.Answer) fun _ => .allowed "ok"
+  let c ← scriptedCompleter [
+    wrapToolCall "c1" "find" "{\"query\":\"a\"}", wrapToolCall "c2" "find" "{\"query\":\"b\"}"]
+  let t ← Bevisera.askAnswer c ollama "a" engine (policy := { maxTurns := 2 }) (runId := "run-answer-turns")
+  assertTrue "answer: the turn bound ends the run typed"
+    (t.stop == .refused 2 && repairMentions t "maxTurns exhausted")
+  -- agent.analysis: read, then a person's act.
+  let (engine, seen) ← recordingEngine (Tool := Bevisera.Analysis) fun _ => .allowed "report"
+  let c ← scriptedCompleter [
+    wrapToolCall "c1" "read" "{\"kind\":\"ingest\",\"id\":\"ing-1\"}",
+    wrapToolCall "c2" "accept" "{\"finding\":\"f-1\"}"]
+  let t ← Bevisera.askAnalysis c ollama "analyse case-1" engine (runId := "run-analysis-off")
+  assertTrue "analysis: an off-catalog name is refused, the loop stops typed, the engine saw only read"
+    (t.stop == .refused 2 &&
+      (← seen.get) == #[.read "ingest" "ing-1"] &&
+      t.events.contains (.result "c1" "report") &&
+      repairMentions t "accept" &&
+      t.toolsOffered.toList == ["find", "read", "calculate", "remember", "propose"])
+  -- agent.analysis: an answer tool is off-catalog here.
+  let (engine, seen) ← recordingEngine (Tool := Bevisera.Analysis) fun _ => .allowed "x"
+  let c ← scriptedCompleter [wrapToolCall "c1" "describe_self" "{}"]
+  let t ← Bevisera.askAnalysis c ollama "analyse case-1" engine (runId := "run-analysis-cross")
+  assertTrue "analysis: an answer tool is refused before the engine"
+    (t.stop == .refused 1 && (← seen.get).isEmpty && repairMentions t "describe_self")
+  -- agent.analysis: remember and propose reach the engine, which refuses one.
+  let (engine, seen) ← recordingEngine (Tool := Bevisera.Analysis) fun
+    | .propose _ _ => .refused "wrong-state"
+    | _ => .allowed "memo-1"
+  let c ← scriptedCompleter [
+    wrapToolCalls #[
+      ("c1", "remember", "{\"kind\":\"observation\",\"content\":\"restart event:ing-1:4\",\"source\":\"src-1\",\"about\":\"segment:abc\"}"),
+      ("c2", "propose", "{\"case\":\"case-1\",\"cause\":\"restart\"}")],
+    wrapContent "One observation remembered."]
+  let t ← Bevisera.askAnalysis c ollama "analyse case-1" engine (runId := "run-analysis-propose")
+  assertTrue "analysis: remember and propose go to the engine, a refusal is a result"
+    (t.stop == .finished &&
+      (← seen.get) == #[.remember "observation" "restart event:ing-1:4" "src-1" "segment:abc",
+        .propose "case-1" "restart"] &&
+      t.events.contains (.result "c2" (Bevisera.refusedOutput "wrong-state")))
 
 def main : IO UInt32 := do
   checkImportFirewall
@@ -1107,5 +1220,6 @@ def main : IO UInt32 := do
   let badV ← Verify.leanCheck "def n : Nat := \"nope\"" 60
   assertTrue "leanCheck rejects an ill-typed snippet" (!badV.ok)
   builderTests
+  beviseraTests
   IO.println "lean-agent tests passed"
   return 0

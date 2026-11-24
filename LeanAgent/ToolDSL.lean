@@ -158,8 +158,19 @@ public theorem mkToolSet_decode_off_catalog {Tool : Type} (decls : List (ToolDec
 
 /-! ## Convenience constructors for the most common shapes -/
 
+/-- A tool with no arguments: its arguments are the empty object, and any key is
+refused as unknown. `get t` is true iff `t` is this constructor. -/
+@[expose] public def toolDecl0 {Tool : Type} (name description : String)
+    (mk : Tool) (get : Tool → Bool) : ToolDecl Tool := {
+  name, description, fields := []
+  build := fun vals => match vals with
+    | [] => .ok mk
+    | _ => .error (.illFormed s!"tool.{name}" "arity")
+  project := fun t => if get t then some [] else none
+}
+
 /-- A tool with a single required string field. -/
-public def toolDecl1 {Tool : Type} (name description field : String)
+@[expose] public def toolDecl1 {Tool : Type} (name description field : String)
     (mk : String → Tool) (get : Tool → Option String) : ToolDecl Tool := {
   name, description, fields := [field]
   build := fun vals => match vals with
@@ -169,7 +180,7 @@ public def toolDecl1 {Tool : Type} (name description field : String)
 }
 
 /-- A tool with two required string fields. -/
-public def toolDecl2 {Tool : Type} (name description f1 f2 : String)
+@[expose] public def toolDecl2 {Tool : Type} (name description f1 f2 : String)
     (mk : String → String → Tool) (get : Tool → Option (String × String)) : ToolDecl Tool := {
   name, description, fields := [f1, f2]
   build := fun vals => match vals with
@@ -244,6 +255,28 @@ private def demoSetDuplicate : ToolSet Demo := mkToolSet [
     (fun | .two p c => some (p, c) | _ => none)
 ]
 #guard !demoSetDuplicate.covers [.one "q", .two "p" "c"]
+
+-- a tool with no arguments: `{}` decodes, any key is unknown, and it is covered
+private inductive Demo0 where
+  | ping
+  | say (text : String)
+  deriving Repr, BEq
+
+private def demo0Set : ToolSet Demo0 := mkToolSet [
+  toolDecl0 "ping" "no fields" Demo0.ping (fun | .ping => true | _ => false),
+  toolDecl1 "say" "one field" "text" Demo0.say (fun | .say s => some s | _ => none)
+]
+
+#guard
+  match demo0Set.decode "ping" (Json.mkObj []) with
+  | .ok .ping => true
+  | _ => false
+#guard
+  match demo0Set.decode "ping" (Json.mkObj [("x", Json.str "y")]) with
+  | .error (.unknownFields "tool.ping" ["x"]) => true
+  | _ => false
+#guard Json.compress (demo0Set.argumentsJson .ping) == "{}"
+#guard demo0Set.covers [.ping, .say "s"]
 
 -- tagged decode rejects an off-catalog tag
 #guard
