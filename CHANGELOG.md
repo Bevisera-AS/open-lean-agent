@@ -17,17 +17,35 @@ axioms (`propext`, `Quot.sound`, `Classical.choice`).
   and `agent.analysis` (`find`, `read`, `calculate`, `remember`, `propose`) as
   closed catalogs, with the names and order of the layer kit's `roles` vector.
   `EngineRunner` is the runner the engine implements: it decides, logs and runs
-  each call; a refusal is a tool result. `askAnswer` and `askAnalysis` run the
-  roles on `askWith` unchanged, and `askAnswer` lets at most 13 calls reach the
-  engine. Theorems: the published name lists (`answerToolNames_eq`,
+  each call. `askAnswer` and `askAnalysis` run the roles on `askWith` unchanged.
+  Every tool result is one JSON envelope (`allowedOutput`, `refusedOutput`,
+  `budgetOutput`; `parseOutput` reads it back), so returned text cannot pass for
+  a refusal; an engine exception is a refusal with rule `engine-error` and none
+  of its text. Both roles are budgeted: `askAnswer` lets at most 13 calls reach
+  the engine whatever `maxCalls` is given (`answerBudget_le`,
+  `answerBudget_refuses`), `askAnalysis` defaults to `analysisMaxCalls` = 24.
+  Decoding parses `ReadKind`, `MemoryKind`, a page number from 1 and `expr` as a
+  JSON object, and caps argument lengths (`idMaxBytes`, `queryMaxBytes`,
+  `textMaxBytes`; a page number has at most `pageMaxDigits` = 9 digits).
+  Theorems: every constructor is declared and within its role's effects, for
+  every value (`answerTools_name_declared`, `answerTools_effect_read`,
+  `analysisTools_name_declared`, `analysisTools_effect_allowed`); the published name lists (`answerToolNames_eq`,
   `analysisToolNames_eq`), refusal of every other name (`decodeAnswer_off_catalog`,
-  `decodeAnalysis_off_catalog`), and of the other role's tools. Guards: coverage,
-  no committing tool, the kit's probe names. Tests run each role on a scripted
+  `decodeAnalysis_off_catalog`) and of the other role's tools, and `mayCall`
+  agreeing with the catalogs (`mayCall_answer`, `mayCall_analysis`,
+  `mayCall_unknown`). Guards: coverage, effects by allow-list (`agent.answer`
+  reads only; `agent.analysis` reads and proposes, `calculate` counted as
+  proposing), the kit's probe names. Tests run each role on a scripted
   completer: an off-catalog name stops the loop with `.refused` before the engine
   is called.
+- **`Curl.post`** takes an optional `maxSeconds`; 0, which curl reads as no
+  limit, is sent as 1.
 - **`toolDecl0`** in the tool DSL, for a tool with no arguments (`describe_self`).
   `toolDecl0`, `toolDecl1` and `toolDecl2` are now `@[expose]`, so a catalog's
-  names can be proved by `decide +kernel` in another module.
+  names can be proved by `decide +kernel` in another module. `mkToolSet` and its
+  helpers (`ToolDecl.spec`, `strProp`, `readFields`, `declByName`, now public) are
+  `@[expose]` too, so a property of a catalog can be proved for every tool by
+  `cases t <;> rfl`.
 
 ### Changed (build)
 - **Toolchain is Lean 4.37.0-rc1 (was 4.35.0).** No library, example or theorem

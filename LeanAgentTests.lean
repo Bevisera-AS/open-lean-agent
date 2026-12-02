@@ -231,7 +231,7 @@ def beviseraTests : IO Unit := do
     (t.stop == .refused 2 &&
       (← seen.get) == #[.find "kelvin"] &&
       t.events.contains (.invoke "c1" (.find "kelvin")) &&
-      t.events.contains (.result "c1" "hit: src-1 page 2") &&
+      t.events.contains (.result "c1" (Bevisera.allowedOutput "hit: src-1 page 2")) &&
       repairMentions t "write_scores" &&
       t.toolsOffered.toList ==
         ["find", "read_page", "summarise_hit", "describe_self", "recall_memory", "read_scores"])
@@ -279,8 +279,8 @@ def beviseraTests : IO Unit := do
   let t ← Bevisera.askAnalysis c ollama "analyse case-1" engine (runId := "run-analysis-off")
   assertTrue "analysis: an off-catalog name is refused, the loop stops typed, the engine saw only read"
     (t.stop == .refused 2 &&
-      (← seen.get) == #[.read "ingest" "ing-1"] &&
-      t.events.contains (.result "c1" "report") &&
+      (← seen.get) == #[.read .ingest "ing-1"] &&
+      t.events.contains (.result "c1" (Bevisera.allowedOutput "report")) &&
       repairMentions t "accept" &&
       t.toolsOffered.toList == ["find", "read", "calculate", "remember", "propose"])
   -- agent.analysis: an answer tool is off-catalog here.
@@ -301,9 +301,49 @@ def beviseraTests : IO Unit := do
   let t ← Bevisera.askAnalysis c ollama "analyse case-1" engine (runId := "run-analysis-propose")
   assertTrue "analysis: remember and propose go to the engine, a refusal is a result"
     (t.stop == .finished &&
-      (← seen.get) == #[.remember "observation" "restart event:ing-1:4" "src-1" "segment:abc",
+      (← seen.get) == #[.remember .observation "restart event:ing-1:4" "src-1" "segment:abc",
         .propose "case-1" "restart"] &&
       t.events.contains (.result "c2" (Bevisera.refusedOutput "wrong-state")))
+  -- agent.answer: a budget above the bound is clamped to it.
+  let (engine, seen) ← recordingEngine (Tool := Bevisera.Answer) fun _ => .allowed "ok"
+  let c ← scriptedCompleter [
+    wrapToolCalls ((Array.range 14).map fun i => (s!"c{i}", "describe_self", "{}")),
+    wrapContent "done"]
+  let t ← Bevisera.askAnswer c ollama "a" engine (maxCalls := 1000) (runId := "run-answer-clamp")
+  assertTrue "answer: a budget above 13 is clamped, the 14th call never reaches the engine"
+    (t.stop == .finished && (← seen.get).size == 13 &&
+      t.events.contains (.result "c12" (Bevisera.allowedOutput "ok")) &&
+      t.events.contains (.result "c13" (Bevisera.budgetOutput 13)))
+  -- agent.analysis: the default budget holds without the caller naming one.
+  let (engine, seen) ← recordingEngine (Tool := Bevisera.Analysis) fun _ => .allowed "ok"
+  let c ← scriptedCompleter [
+    wrapToolCalls ((Array.range 25).map fun i => (s!"c{i}", "find", "{\"query\":\"a\"}")),
+    wrapContent "done"]
+  let t ← Bevisera.askAnalysis c ollama "analyse case-1" engine (runId := "run-analysis-budget")
+  assertTrue "analysis: the default budget of 24 stops the 25th call before the engine"
+    (t.stop == .finished && (← seen.get).size == 24 &&
+      t.events.contains (.result "c24" (Bevisera.budgetOutput Bevisera.analysisMaxCalls)))
+  -- agent.answer: an engine that throws leaks nothing and the run goes on.
+  let seen ← IO.mkRef (#[] : Array Bevisera.Answer)
+  let engine : Bevisera.EngineRunner Bevisera.Answer := { call := fun t => do
+    seen.modify (·.push t)
+    match t with
+    | .find _ => throw (IO.userError "secret path /x/y")
+    | _ => pure (.allowed "ok") }
+  let c ← scriptedCompleter [
+    wrapToolCall "c1" "find" "{\"query\":\"a\"}",
+    wrapToolCall "c2" "describe_self" "{}",
+    wrapContent "done"]
+  let t ← Bevisera.askAnswer c ollama "a" engine (runId := "run-answer-throws")
+  assertTrue "answer: an engine exception is a fixed refusal with none of its text, the run goes on"
+    (t.stop == .finished && (← seen.get) == #[.find "a", .describeSelf] &&
+      t.events.contains (.result "c1" (Bevisera.refusedOutput Bevisera.engineErrorRule)) &&
+      Bevisera.engineErrorRule == "engine-error" &&
+      t.events.contains (.result "c2" (Bevisera.allowedOutput "ok")) &&
+      t.events.all (fun
+        | .result _ out => !out.contains "secret" && !out.contains "/x/y"
+        | .repair _ d => !d.contains "secret"
+        | _ => true))
 
 def main : IO UInt32 := do
   checkImportFirewall

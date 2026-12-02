@@ -19,13 +19,14 @@ public def statusSentinel : String := "\n__lean_agent_http__:"
 public def writeOut : String := statusSentinel ++ "%{http_code}"
 
 /-- `curl` argv. The bearer token is never an argument; it lives in `@headerFile` if at all.
-`maxSeconds` is curl's `-m`: the whole request, connection included, at most that long. -/
+`maxSeconds` is curl's `-m`: the whole request, connection included, at most that long.
+To curl `-m 0` means no limit, so 0 is sent as 1: every request is bounded. -/
 public def argv (url : String) (headerFile? : Option System.FilePath) (maxSeconds : Nat := 600) : Array String :=
   let auth :=
     match headerFile? with
     | some path => #["-H", s!"@{path}"]
     | none => #[]
-  #["-sS", "--fail-with-body", "-m", toString maxSeconds, "-w", writeOut, "-X", "POST", url,
+  #["-sS", "--fail-with-body", "-m", toString (max 1 maxSeconds), "-w", writeOut, "-X", "POST", url,
     "-H", "Content-Type: application/json"] ++
     auth ++
     #["--data-binary", "@-"]
@@ -124,6 +125,7 @@ public def post (url body : String) (auth : AuthHeader) (maxSeconds : Nat := 600
 
 #guard argvContains (argv "https://x" none) "%{http_code}"
 #guard (argv "https://x" none).contains "600" && (argv "https://x" none 45).contains "45"
+#guard (argv "https://x" none 0)[3]? == some "1"
 #guard !argvContains (argv "https://x" none) "Bearer"
 
 end

@@ -237,10 +237,22 @@ names and order the layer kit publishes (its decision B-55, AGT-1, AGT-13):
 
 The library never reaches the layer's stores. The engine implements
 `EngineRunner`: it decides each call for the agent acting for the asker, logs the
-verdict and, if allowed, runs the tool; a refusal reaches the model as a tool
-result. `askAnswer` lets at most 13 calls reach the engine. Theorems
+verdict and, if allowed, runs the tool. Every result reaches the model as one
+JSON envelope (`{"status":"allowed","output":…}` or
+`{"status":"refused","rule":…}`), so a source's text cannot pass for a refusal;
+an exception in the engine is a refusal with rule `engine-error` and none of its
+text. Both roles run under a call budget: `askAnswer` lets at most 13 calls
+reach the engine whatever the caller asks (`answerBudget_le`), `askAnalysis` 24
+by default. Decoding parses the closed arguments (`read`'s and `remember`'s
+kinds, `read_page`'s page from 1, `calculate`'s `expr` as a JSON object) and
+caps every argument's length. Guards hold `agent.answer` to reading tools and
+`agent.analysis` to reading and proposing ones. Theorems
 `decodeAnswer_off_catalog` and `decodeAnalysis_off_catalog` state that any other
 name is refused, whatever its arguments.
+
+`recall_memory` returns waiting entries as well as promoted ones. The engine
+must apply the asker's read policy to them and mark each entry as waiting or
+promoted; the role's prompt treats a waiting entry as a lead, never evidence.
 
 File tools resolve paths against a sandbox root and reject absolute paths, `~`,
 and `..` traversal (`Files.safeRelPath`, lexical), then follow symlinks and

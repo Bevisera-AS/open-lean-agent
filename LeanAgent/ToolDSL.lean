@@ -42,10 +42,10 @@ public structure ToolDecl (Tool : Type) where
   effect : ToolEffect := .read
 
 /-- Property JSON for a string field. -/
-private def strProp (field : String) : String × Json :=
+@[expose] public def strProp (field : String) : String × Json :=
   (field, Json.mkObj [("type", Json.str "string")])
 
-public def ToolDecl.spec {Tool : Type} (d : ToolDecl Tool) : ToolSpec := {
+@[expose] public def ToolDecl.spec {Tool : Type} (d : ToolDecl Tool) : ToolSpec := {
   name := d.name
   description := d.description
   parameters := objectParams d.fields.toArray (d.fields.map strProp)
@@ -55,7 +55,7 @@ public def ToolDecl.spec {Tool : Type} (d : ToolDecl Tool) : ToolSpec := {
 `ctx` is the error context (e.g. `tool.read_file`); `extra` names any keys that
 are allowed in addition to the fields (used to allow the `tag` key when decoding
 the tagged transcript form). -/
-private def readFields (ctx : String) (fields : List String) (extra : List String)
+@[expose] public def readFields (ctx : String) (fields : List String) (extra : List String)
     (args : Json) : Except DecodeError (List String) := do
   let o ← asObj ctx args
   exactFields ctx (extra ++ fields) o
@@ -65,7 +65,7 @@ private def readFields (ctx : String) (fields : List String) (extra : List Strin
     else .error (.illFormed s!"{ctx}.{f}" "blank")
 
 /-- Find the declaration matching a wire tool name. -/
-private def declByName {Tool : Type} (decls : List (ToolDecl Tool)) (name : String) :
+@[expose] public def declByName {Tool : Type} (decls : List (ToolDecl Tool)) (name : String) :
     Option (ToolDecl Tool) :=
   decls.find? (·.name == name)
 
@@ -81,7 +81,7 @@ empty and `effect` would be `.read`. Every catalog therefore `#guard`s
 `ToolSet.covers` on `samples% Tool`, one value per constructor generated from the
 inductive (`LeanAgent.Samples`), which turns a missing arm, a dead declaration
 or a duplicate name into a build error. -/
-public def mkToolSet {Tool : Type} (decls : List (ToolDecl Tool))
+@[expose] public def mkToolSet {Tool : Type} (decls : List (ToolDecl Tool))
     (execute? : Tool → Option String := fun _ => none)
     (isCite : Tool → Bool := fun _ => false)
     (usableCite : String → Bool := fun s => nonemptyText s) : ToolSet Tool :=
