@@ -11,6 +11,7 @@ public section
 public inductive Provider where
   | ollama
   | bedrockMantle
+  | bedrockRuntime
   | openAI
   | anthropic
   | glm
@@ -50,6 +51,7 @@ public structure HostedSettings where
 public inductive Config : Provider → Type where
   | ollama : LocalSettings → Config .ollama
   | bedrockMantle : HostedSettings → Config .bedrockMantle
+  | bedrockRuntime : HostedSettings → Config .bedrockRuntime
   | openAI : HostedSettings → Config .openAI
   | anthropic : HostedSettings → Config .anthropic
   | glm : HostedSettings → Config .glm
@@ -61,6 +63,7 @@ public structure ProviderConfig where
 public def Provider.toWire : Provider → String
   | .ollama => "ollama"
   | .bedrockMantle => "bedrock-mantle"
+  | .bedrockRuntime => "bedrock-runtime"
   | .openAI => "openai"
   | .anthropic => "anthropic"
   | .glm => "glm"
@@ -68,20 +71,22 @@ public def Provider.toWire : Provider → String
 public def Provider.parse (id : String) : Except String Provider :=
   match id with
   | "ollama" => .ok .ollama
-  | "bedrock-mantle" | "bedrock" => .ok .bedrockMantle
+  | "bedrock-runtime" | "bedrock" => .ok .bedrockRuntime
+  | "bedrock-mantle" => .ok .bedrockMantle
   | "openai" => .ok .openAI
   | "anthropic" => .ok .anthropic
   | "glm" => .ok .glm
   | other =>
-    .error s!"unknown LEAN_AGENT_PROVIDER `{other}` (want ollama, bedrock-mantle, openai, anthropic, or glm)"
+    .error s!"unknown LEAN_AGENT_PROVIDER `{other}` (want ollama, bedrock-runtime, bedrock-mantle, openai, anthropic, or glm)"
 
 public def Provider.protocol : Provider → Protocol
-  | .ollama | .bedrockMantle | .openAI | .glm => .openAIChat
+  | .ollama | .bedrockMantle | .bedrockRuntime | .openAI | .glm => .openAIChat
   | .anthropic => .anthropicMessages
 
 public def Provider.capabilities : Provider → Capabilities
   | .ollama => { protocol := .openAIChat, tools := true, jsonSchema := true }
   | .bedrockMantle => { protocol := .openAIChat, tools := true, jsonSchema := true }
+  | .bedrockRuntime => { protocol := .openAIChat, tools := true, jsonSchema := true }
   | .openAI => { protocol := .openAIChat, tools := true, jsonSchema := true }
   | .glm => { protocol := .openAIChat, tools := true, jsonSchema := true }
   | .anthropic => { protocol := .anthropicMessages, tools := true, jsonSchema := false }
@@ -89,6 +94,7 @@ public def Provider.capabilities : Provider → Capabilities
 public def Config.model {p : Provider} : Config p → String
   | .ollama s => s.model
   | .bedrockMantle s => s.model
+  | .bedrockRuntime s => s.model
   | .openAI s => s.model
   | .anthropic s => s.model
   | .glm s => s.model
@@ -96,6 +102,7 @@ public def Config.model {p : Provider} : Config p → String
 public def Config.baseUrl {p : Provider} : Config p → String
   | .ollama s => s.baseUrl
   | .bedrockMantle s => s.baseUrl
+  | .bedrockRuntime s => s.baseUrl
   | .openAI s => s.baseUrl
   | .anthropic s => s.baseUrl
   | .glm s => s.baseUrl
@@ -103,6 +110,7 @@ public def Config.baseUrl {p : Provider} : Config p → String
 public def Config.maxTokens {p : Provider} : Config p → Option Nat
   | .ollama s => s.maxTokens
   | .bedrockMantle s => s.maxTokens
+  | .bedrockRuntime s => s.maxTokens
   | .openAI s => s.maxTokens
   | .anthropic s => s.maxTokens
   | .glm s => s.maxTokens
@@ -111,6 +119,7 @@ public def Config.maxTokens {p : Provider} : Config p → Option Nat
 public def Config.apiKeyEnv {p : Provider} : Config p → Option String
   | .ollama _ => none
   | .bedrockMantle s => some s.apiKeyEnv
+  | .bedrockRuntime s => some s.apiKeyEnv
   | .openAI s => some s.apiKeyEnv
   | .anthropic s => some s.apiKeyEnv
   | .glm s => some s.apiKeyEnv
@@ -125,6 +134,8 @@ public def Config.overlay {p : Provider} (c : Config p) (model? url? : Option St
     .ollama { s with model := pickNonempty s.model model?, baseUrl := pickNonempty s.baseUrl url? }
   | .bedrockMantle s =>
     .bedrockMantle { s with model := pickNonempty s.model model?, baseUrl := pickNonempty s.baseUrl url? }
+  | .bedrockRuntime s =>
+    .bedrockRuntime { s with model := pickNonempty s.model model?, baseUrl := pickNonempty s.baseUrl url? }
   | .openAI s =>
     .openAI { s with model := pickNonempty s.model model?, baseUrl := pickNonempty s.baseUrl url? }
   | .anthropic s =>
@@ -140,6 +151,7 @@ public def Config.withMaxTokens {p : Provider} (c : Config p) : Option Nat → C
     match c with
     | .ollama s => .ollama { s with maxTokens := some n }
     | .bedrockMantle s => .bedrockMantle { s with maxTokens := some n }
+    | .bedrockRuntime s => .bedrockRuntime { s with maxTokens := some n }
     | .openAI s => .openAI { s with maxTokens := some n }
     | .anthropic s => .anthropic { s with maxTokens := some n }
     | .glm s => .glm { s with maxTokens := some n }
@@ -147,6 +159,7 @@ public def Config.withMaxTokens {p : Provider} (c : Config p) : Option Nat → C
 public def Config.thinkingBudget {p : Provider} : Config p → Option Nat
   | .ollama _ => none
   | .bedrockMantle s => s.thinkingBudget
+  | .bedrockRuntime s => s.thinkingBudget
   | .openAI s => s.thinkingBudget
   | .anthropic s => s.thinkingBudget
   | .glm s => s.thinkingBudget
@@ -158,6 +171,7 @@ public def Config.withThinkingBudget {p : Provider} (c : Config p) : Option Nat 
     match c with
     | .ollama s => .ollama s
     | .bedrockMantle s => .bedrockMantle { s with thinkingBudget := some n }
+    | .bedrockRuntime s => .bedrockRuntime { s with thinkingBudget := some n }
     | .openAI s => .openAI { s with thinkingBudget := some n }
     | .anthropic s => .anthropic { s with thinkingBudget := some n }
     | .glm s => .glm { s with thinkingBudget := some n }
@@ -212,6 +226,18 @@ public def bedrockMantle : ProviderConfig := {
   }
 }
 
+/-- Amazon Bedrock's recommended endpoint. Its OpenAI-compatible Chat Completions
+API is under `/openai/v1`, with the same Bedrock API key as Mantle. The Region is
+part of the host: overlay the base URL for another one. -/
+public def bedrockRuntime : ProviderConfig := {
+  provider := .bedrockRuntime
+  config := .bedrockRuntime {
+    baseUrl := "https://bedrock-runtime.eu-north-1.amazonaws.com/openai/v1"
+    model := "placeholder-model"
+    apiKeyEnv := "AWS_BEARER_TOKEN_BEDROCK"
+  }
+}
+
 public def openAI : ProviderConfig := {
   provider := .openAI
   config := .openAI {
@@ -244,6 +270,7 @@ public def namedProvider (id : String) : Except String ProviderConfig :=
   | .error e => .error e
   | .ok .ollama => .ok ollama
   | .ok .bedrockMantle => .ok bedrockMantle
+  | .ok .bedrockRuntime => .ok bedrockRuntime
   | .ok .openAI => .ok openAI
   | .ok .anthropic => .ok anthropic
   | .ok .glm => .ok glm
@@ -257,6 +284,7 @@ public inductive AuthHeader where
 public def Config.authHeader {p : Provider} : Config p → AuthHeader
   | .ollama _ => .none
   | .bedrockMantle s => .bearer s.apiKeyEnv
+  | .bedrockRuntime s => .bearer s.apiKeyEnv
   | .openAI s => .bearer s.apiKeyEnv
   | .glm s => .bearer s.apiKeyEnv
   | .anthropic s => .anthropic s.apiKeyEnv
@@ -266,10 +294,16 @@ public def ProviderConfig.authHeader (c : ProviderConfig) : AuthHeader :=
 
 #guard Provider.toWire .ollama == "ollama"
 #guard Provider.toWire .bedrockMantle == "bedrock-mantle"
+#guard Provider.toWire .bedrockRuntime == "bedrock-runtime"
+-- `bedrock` alone is the endpoint AWS recommends; Mantle is asked for by name.
 #guard
-  match Provider.parse "bedrock" with
-  | .ok .bedrockMantle => true
-  | _ => false
+  match Provider.parse "bedrock", Provider.parse "bedrock-mantle" with
+  | .ok .bedrockRuntime, .ok .bedrockMantle => true
+  | _, _ => false
+#guard bedrockRuntime.chatUrl == "https://bedrock-runtime.eu-north-1.amazonaws.com/openai/v1/chat/completions"
+#guard bedrockRuntime.apiKeyEnv == some "AWS_BEARER_TOKEN_BEDROCK"
+#guard bedrockRuntime.authHeader == .bearer "AWS_BEARER_TOKEN_BEDROCK"
+#guard (overlayConfig bedrockRuntime (some "global.amazon.ergo-1.0") none).model == "global.amazon.ergo-1.0"
 #guard
   match Provider.parse "langchain" with
   | .error d => d.contains "langchain"

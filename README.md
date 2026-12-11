@@ -2,7 +2,7 @@
 
 A thin, fail-closed agent layer for Lean 4. Provider-neutral HTTP, closed tool
 catalogs, typed structured output, auditable transcripts, and a bounded `ask`
-loop — with connectors to local Ollama, AWS Bedrock (Mantle OpenAI-compat),
+loop — with connectors to local Ollama, AWS Bedrock (Runtime and Mantle, OpenAI-compat),
 OpenAI, Anthropic, and GLM.
 
 The design leans on the type system: providers and tools are closed inductives,
@@ -11,7 +11,7 @@ error, never a silent runtime path. JSON decoding is fail-closed (unknown fields
 are rejected). Secrets are modeled as environment-variable *names*, never values,
 and never appear in process arguments or transcripts.
 
-Split from `lean-spec`. Toolchain: Lean 4.37.0-rc1.
+Split from `lean-spec`. Toolchain: Lean 4.37.0-rc2.
 
 ## Validate
 
@@ -26,7 +26,7 @@ lake check --paranoid                             # Linux only; see below
 additionally runs the `lean-agent-tests` binary.
 
 Under Lean 4.35.0, `lake check --paranoid` accepts the library, sandboxed, with
-all six bundled checkers (not yet re-run on 4.37.0-rc1), including the verified kernels con-leche and con-ron, and
+all six bundled checkers (not yet re-run on 4.37.0-rc2), including the verified kernels con-leche and con-ron, and
 with only the standard axioms (`propext`, `Quot.sound`, `Classical.choice`). CI
 runs it on every merge request, on `main` and on tags. The pure checks that the
 kernel can decide are theorems, proved `by decide`: the path rule
@@ -107,7 +107,8 @@ audit transcript under `.lean-agent-audit/` (override with `LEAN_AGENT_AUDIT_DIR
 ## Providers
 
 `LEAN_AGENT_PROVIDER` selects the base config: `ollama` (default),
-`bedrock-mantle`, `openai`, `anthropic`, or `glm`. Overlay the model, base URL
+`bedrock-runtime` (also `bedrock`), `bedrock-mantle`, `openai`, `anthropic`, or
+`glm`. Overlay the model, base URL
 and output cap with `LEAN_AGENT_MODEL` / `LEAN_AGENT_BASE_URL` /
 `LEAN_AGENT_MAX_TOKENS` (the default cap is 1024; a reasoning model spends it on
 its reasoning, so raise it). `LEAN_AGENT_THINKING_BUDGET` turns on Anthropic's
@@ -117,12 +118,16 @@ output cap to exceed it. The other providers reason on their own and ignore it.
 | Provider        | Protocol            | API key env               |
 | --------------- | ------------------- | ------------------------- |
 | `ollama`        | OpenAI Chat         | none (local)              |
+| `bedrock-runtime`| OpenAI Chat        | `AWS_BEARER_TOKEN_BEDROCK`|
 | `bedrock-mantle`| OpenAI Chat         | `AWS_BEARER_TOKEN_BEDROCK`|
 | `openai`        | OpenAI Chat         | `OPENAI_API_KEY`          |
 | `glm`           | OpenAI Chat         | `GLM_API_KEY`             |
 | `anthropic`     | Anthropic Messages  | `ANTHROPIC_API_KEY`       |
 
-Ollama, Bedrock Mantle, OpenAI, and GLM share the Chat Completions encoder.
+Ollama, Bedrock (both endpoints), OpenAI, and GLM share the Chat Completions encoder.
+`bedrock-runtime` is the endpoint AWS recommends for new applications; its host
+names the Region (default `eu-north-1`), so set `LEAN_AGENT_BASE_URL` to
+`https://bedrock-runtime.<region>.amazonaws.com/openai/v1` for another one.
 Anthropic uses the Messages URL, `x-api-key`, `tool_use` blocks, and a system
 schema instruction instead of `response_format`. The provider is chosen by
 config only — the tool catalogs, the agent loop, and structured output are all

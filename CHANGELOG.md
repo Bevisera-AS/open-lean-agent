@@ -12,6 +12,10 @@ axioms (`propext`, `Quot.sound`, `Classical.choice`).
 ## [Unreleased]
 
 ### Added
+- **Provider `bedrock-runtime`** (`bedrockRuntime`). Amazon Bedrock's recommended
+  endpoint, on its OpenAI-compatible Chat Completions API
+  (`https://bedrock-runtime.<region>.amazonaws.com/openai/v1`), with the same
+  `AWS_BEARER_TOKEN_BEDROCK` key as Mantle. No new encoder.
 - **Bevisera roles** (`LeanAgent/Bevisera.lean`). `agent.answer` (`find`,
   `read_page`, `summarise_hit`, `describe_self`, `recall_memory`, `read_scores`)
   and `agent.analysis` (`find`, `read`, `calculate`, `remember`, `propose`) as
@@ -48,14 +52,14 @@ axioms (`propext`, `Quot.sound`, `Classical.choice`).
   `cases t <;> rfl`.
 
 ### Changed (build)
-- **Toolchain is Lean 4.37.0-rc1 (was 4.35.0).** No library, example or theorem
+- **Toolchain is Lean 4.37.0-rc2 (was 4.35.0).** No library, example or theorem
   source changed: `lake build`, the four executables and `lake test` pass as they
   were, with no new warnings. `lean-toolchain`, the fixture packages
   `fixtures/build-ok` and `fixtures/build-fail`, the CI image default
   (`ci/Dockerfile`) and the pinned-image example in `.gitlab-ci.yml` name the new
   toolchain; the `toolchain` test in `LeanAgentTests.lean` now expects
-  `v4.37.0-rc1` from the fixture. `lake check --paranoid` has not yet been re-run
-  on 4.37.0-rc1 (it needs Linux).
+  `v4.37.0-rc2` from the fixture. `lake check --paranoid` has not yet been re-run
+  on 4.37.0-rc2 (it needs Linux).
 
 ## [0.5.0] — 2026-11-06
 
